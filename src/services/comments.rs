@@ -5,8 +5,9 @@ use tonic::{Request, Response, Status, async_trait};
 use crate::{
     database::{SocialDb, comments::CommentsDb},
     services::comments::comments::{
-        AddCommentReq, CheckOwnerReq, CommentEntry, CommentsPage, Empty, GetCommentsReq,
-        RemoveCommentReq, ToggleLikeReq, UpdateCommentReq, comments_server::Comments,
+        AddCommentReq, CheckOwnerReq, Empty, GetMusicCommentsReq, GetUserCommentsReq,
+        MusicCommentsPage, RemoveCommentReq, ToggleLikeReq, UpdateCommentReq, UserCommentsPage,
+        comments_server::Comments,
     },
 };
 
@@ -26,26 +27,15 @@ impl CommentsService {
 
 #[async_trait]
 impl Comments for CommentsService {
-    async fn add_comment(
-        &self,
-        req: Request<AddCommentReq>,
-    ) -> Result<Response<CommentEntry>, Status> {
+    async fn add_comment(&self, req: Request<AddCommentReq>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        let res = self
-            .social_db
+        self.social_db
             .add_comment(req.user_id, req.music_id, req.content)
             .await
             .map_err(|_| Status::internal("failed to add comment"))?;
 
-        Ok(Response::new(CommentEntry {
-            comment_id: res.comment_id,
-            commenter_id: res.commenter_id,
-            content: res.content,
-            created_at: res.created_at.unix_timestamp(),
-            likes_count: res.likes_count,
-            is_liked: res.is_liked,
-        }))
+        Ok(Response::new(Empty {}))
     }
 
     async fn remove_comment(
@@ -103,25 +93,53 @@ impl Comments for CommentsService {
         Ok(Response::new(Empty {}))
     }
 
-    async fn get_comments(
+    async fn get_music_comments(
         &self,
-        req: Request<GetCommentsReq>,
-    ) -> Result<Response<CommentsPage>, Status> {
+        req: Request<GetMusicCommentsReq>,
+    ) -> Result<Response<MusicCommentsPage>, Status> {
         let req = req.into_inner();
 
         let (total_pages, comments) = self
             .social_db
-            .get_comments(req.music_id, req.page_number, req.requester_id)
+            .get_music_comments(req.music_id, req.page_number, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get comments"))?;
 
-        Ok(Response::new(CommentsPage {
+        Ok(Response::new(MusicCommentsPage {
             total_pages,
             comments: comments
                 .into_iter()
-                .map(|v| comments::CommentEntry {
+                .map(|v| comments::MusicCommentEntry {
                     comment_id: v.comment_id,
                     commenter_id: v.commenter_id,
+                    content: v.content,
+                    created_at: v.created_at.unix_timestamp(),
+                    likes_count: v.likes_count,
+                    is_liked: v.is_liked,
+                })
+                .collect(),
+        }))
+    }
+
+    async fn get_user_comments(
+        &self,
+        req: Request<GetUserCommentsReq>,
+    ) -> Result<Response<UserCommentsPage>, Status> {
+        let req = req.into_inner();
+
+        let (total_pages, comments) = self
+            .social_db
+            .get_user_comments(req.user_id, req.page_number, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get comments"))?;
+
+        Ok(Response::new(UserCommentsPage {
+            total_pages,
+            comments: comments
+                .into_iter()
+                .map(|v| comments::UserCommentEntry {
+                    comment_id: v.comment_id,
+                    music_id: v.music_id,
                     content: v.content,
                     created_at: v.created_at.unix_timestamp(),
                     likes_count: v.likes_count,

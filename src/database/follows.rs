@@ -6,29 +6,29 @@ pub trait FollowsDb {
     async fn get_follows_count(
         &self,
         user_id: i64,
-        follower_id: Option<i64>,
-    ) -> sqlx::Result<FollowsCount>;
-    async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<()>;
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<FollowsCountData>;
+    async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<bool>;
     async fn get_followers(
         &self,
         user_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<FollowEntry>)>;
+    ) -> sqlx::Result<(i64, Vec<FollowData>)>;
     async fn get_followings(
         &self,
         user_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<FollowEntry>)>;
+    ) -> sqlx::Result<(i64, Vec<FollowData>)>;
 }
 
 impl FollowsDb for SocialDb {
     async fn get_follows_count(
         &self,
         user_id: i64,
-        follower_id: Option<i64>,
-    ) -> sqlx::Result<FollowsCount> {
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<FollowsCountData> {
         let res = sqlx::query!(
             r"
             SELECT
@@ -40,37 +40,38 @@ impl FollowsDb for SocialDb {
                 ) is_followed
             ",
             user_id,
-            follower_id
+            requester_id
         )
         .fetch_one(&self.pool)
         .await?;
 
-        Ok(FollowsCount {
-            followings_count: res.followings_count.unwrap_or(0),
-            followers_count: res.followers_count.unwrap_or(0),
+        Ok(FollowsCountData {
+            following_count: res.followings_count.unwrap_or(0),
+            follower_count: res.followers_count.unwrap_or(0),
             is_followed: res.is_followed.unwrap_or(false),
         })
     }
 
-    async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<()> {
-        sqlx::query!(
-            r"
-            WITH ctx AS (
+    async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<bool> {
+        sqlx::query_scalar!(
+            r#"
+            WITH deleted AS (
                 DELETE FROM follows
                 WHERE followee_id = $1 AND follower_id = $2
                 RETURNING 1
+            ), inserted AS (
+                INSERT INTO follows (followee_id, follower_id)
+                SELECT $1, $2
+                WHERE NOT EXISTS (SELECT 1 FROM deleted)
+                ON CONFLICT (followee_id, follower_id) DO NOTHING
+                RETURNING 1
             )
-            INSERT INTO follows (followee_id, follower_id)
-            SELECT $1, $2
-            WHERE NOT EXISTS (SELECT 1 FROM ctx)
-            ON CONFLICT (followee_id, follower_id) DO NOTHING;",
+            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_followed!";"#,
             followee_id,
             follower_id
         )
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
+        .fetch_one(&self.pool)
+        .await
     }
 
     async fn get_followers(
@@ -78,7 +79,7 @@ impl FollowsDb for SocialDb {
         user_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<FollowEntry>)> {
+    ) -> sqlx::Result<(i64, Vec<FollowData>)> {
         let mut tx = self.pool.begin().await?;
 
         let follows = sqlx::query!(
@@ -101,11 +102,11 @@ impl FollowsDb for SocialDb {
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
-        .map(|v| FollowEntry {
+        .map(|v| FollowData {
             user_id: v.follower_id,
-            follows_count: FollowsCount {
-                followings_count: v.followings_count.unwrap_or(0),
-                followers_count: v.followers_count.unwrap_or(0),
+            follows_count: FollowsCountData {
+                following_count: v.followings_count.unwrap_or(0),
+                follower_count: v.followers_count.unwrap_or(0),
                 is_followed: v.is_followed.unwrap_or(false),
             },
         })
@@ -132,7 +133,7 @@ impl FollowsDb for SocialDb {
         user_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<FollowEntry>)> {
+    ) -> sqlx::Result<(i64, Vec<FollowData>)> {
         let mut tx = self.pool.begin().await?;
 
         let follows = sqlx::query!(
@@ -155,11 +156,11 @@ impl FollowsDb for SocialDb {
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
-        .map(|v| FollowEntry {
+        .map(|v| FollowData {
             user_id: v.followee_id,
-            follows_count: FollowsCount {
-                followings_count: v.followings_count.unwrap_or(0),
-                followers_count: v.followers_count.unwrap_or(0),
+            follows_count: FollowsCountData {
+                following_count: v.followings_count.unwrap_or(0),
+                follower_count: v.followers_count.unwrap_or(0),
                 is_followed: v.is_followed.unwrap_or(false),
             },
         })
@@ -183,14 +184,14 @@ impl FollowsDb for SocialDb {
 }
 
 #[derive(Deserialize)]
-pub struct FollowsCount {
-    pub followings_count: i64,
-    pub followers_count: i64,
+pub struct FollowsCountData {
+    pub following_count: i64,
+    pub follower_count: i64,
     pub is_followed: bool,
 }
 
 #[derive(Deserialize)]
-pub struct FollowEntry {
+pub struct FollowData {
     pub user_id: i64,
-    pub follows_count: FollowsCount,
+    pub follows_count: FollowsCountData,
 }

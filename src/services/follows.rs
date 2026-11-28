@@ -4,15 +4,11 @@ use tonic::{Request, Response, Status, async_trait};
 
 use crate::{
     database::{SocialDb, follows::FollowsDb},
-    services::follows::follows::{
-        Empty, FollowEntry, FollowsCount, FollowsPage, GetFollowsCountReq, GetFollowsReq,
-        ToggleFollowReq,
+    proto::{
+        FollowData, FollowsCountData, FollowsPage, GetFollowsCountReq, GetFollowsReq,
+        ToggleFollowReq, UserFollowData, follows_server::Follows,
     },
 };
-
-pub mod follows {
-    tonic::include_proto!("follows");
-}
 
 pub struct FollowsService {
     social_db: Arc<SocialDb>,
@@ -25,38 +21,35 @@ impl FollowsService {
 }
 
 #[async_trait]
-impl follows::follows_server::Follows for FollowsService {
+impl Follows for FollowsService {
     async fn get_follows_count(
         &self,
         req: Request<GetFollowsCountReq>,
-    ) -> Result<Response<FollowsCount>, Status> {
+    ) -> Result<Response<FollowsCountData>, Status> {
         let req = req.into_inner();
 
-        let res = self
+        let follows_count = self
             .social_db
-            .get_follows_count(req.user_id, req.follower_id)
+            .get_follows_count(req.user_id, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get user follows count"))?;
 
-        Ok(Response::new(FollowsCount {
-            followings_count: res.followings_count,
-            followers_count: res.followers_count,
-            is_followed: res.is_followed,
-        }))
+        Ok(Response::new(FollowsCountData::from(follows_count)))
     }
 
     async fn toggle_follow(
         &self,
         req: Request<ToggleFollowReq>,
-    ) -> Result<Response<Empty>, Status> {
+    ) -> Result<Response<UserFollowData>, Status> {
         let req = req.into_inner();
 
-        self.social_db
+        let is_followed = self
+            .social_db
             .toggle_follow(req.followee_id, req.follower_id)
             .await
-            .map_err(|_| Status::internal("failed to toggle error"))?;
+            .map_err(|_| Status::internal("failed to toggle follow"))?;
 
-        Ok(Response::new(Empty {}))
+        Ok(Response::new(UserFollowData { is_followed }))
     }
 
     async fn get_followers(
@@ -73,17 +66,7 @@ impl follows::follows_server::Follows for FollowsService {
 
         Ok(Response::new(FollowsPage {
             total_pages,
-            follows: follows
-                .into_iter()
-                .map(|v| FollowEntry {
-                    user_id: v.user_id,
-                    follows_count: Some(FollowsCount {
-                        followings_count: v.follows_count.followings_count,
-                        followers_count: v.follows_count.followers_count,
-                        is_followed: v.follows_count.is_followed,
-                    }),
-                })
-                .collect(),
+            follows: follows.into_iter().map(FollowData::from).collect(),
         }))
     }
 
@@ -97,21 +80,11 @@ impl follows::follows_server::Follows for FollowsService {
             .social_db
             .get_followings(req.user_id, req.page_number, req.requester_id)
             .await
-            .map_err(|_| Status::internal("failed to get followers"))?;
+            .map_err(|_| Status::internal("failed to get followings"))?;
 
         Ok(Response::new(FollowsPage {
             total_pages,
-            follows: follows
-                .into_iter()
-                .map(|v| FollowEntry {
-                    user_id: v.user_id,
-                    follows_count: Some(FollowsCount {
-                        followings_count: v.follows_count.followings_count,
-                        followers_count: v.follows_count.followers_count,
-                        is_followed: v.follows_count.is_followed,
-                    }),
-                })
-                .collect(),
+            follows: follows.into_iter().map(FollowData::from).collect(),
         }))
     }
 }

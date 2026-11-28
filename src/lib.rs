@@ -4,12 +4,13 @@ use std::sync::Arc;
 use anyhow::Result;
 use tonic::transport::Server;
 
-use crate::services::{
-    comments::{CommentsService, comments::comments_server::CommentsServer},
-    follows::{FollowsService, follows::follows_server::FollowsServer},
+use crate::{
+    proto::{comments_server::CommentsServer, follows_server::FollowsServer},
+    services::{comments::CommentsService, follows::FollowsService},
 };
 
 mod database;
+mod proto;
 mod services;
 
 pub async fn run(conf: config::Config) -> Result<()> {

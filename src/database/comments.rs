@@ -3,27 +3,37 @@ use sqlx::types::time;
 use crate::database::SocialDb;
 
 pub trait CommentsDb {
-    async fn add_comment(&self, user_id: i64, music_id: i64, content: String) -> sqlx::Result<()>;
-    async fn remove_comment(&self, comment_id: i64) -> sqlx::Result<()>;
+    async fn create_comment(
+        &self,
+        user_id: i64,
+        music_id: i64,
+        content: String,
+    ) -> sqlx::Result<()>;
+    async fn delete_comment(&self, comment_id: i64) -> sqlx::Result<()>;
     async fn update_comment(&self, comment_id: i64, new_content: String) -> sqlx::Result<()>;
     async fn check_owner(&self, comment_id: i64, user_id: i64) -> sqlx::Result<bool>;
-    async fn toggle_comment_like(&self, comment_id: i64, user_id: i64) -> sqlx::Result<()>;
+    async fn toggle_comment_like(&self, comment_id: i64, user_id: i64) -> sqlx::Result<bool>;
     async fn get_music_comments(
         &self,
         music_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<MusicCommentEntry>)>;
+    ) -> sqlx::Result<(i64, Vec<CommentData>)>;
     async fn get_user_comments(
         &self,
         user_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<UserCommentEntry>)>;
+    ) -> sqlx::Result<(i64, Vec<CommentData>)>;
 }
 
 impl CommentsDb for SocialDb {
-    async fn add_comment(&self, user_id: i64, music_id: i64, content: String) -> sqlx::Result<()> {
+    async fn create_comment(
+        &self,
+        user_id: i64,
+        music_id: i64,
+        content: String,
+    ) -> sqlx::Result<()> {
         sqlx::query!(
             r"
             INSERT INTO comments (commenter_id, music_id, content)
@@ -39,7 +49,7 @@ impl CommentsDb for SocialDb {
         Ok(())
     }
 
-    async fn remove_comment(&self, comment_id: i64) -> sqlx::Result<()> {
+    async fn delete_comment(&self, comment_id: i64) -> sqlx::Result<()> {
         let res = sqlx::query!(
             r"
             DELETE FROM comments WHERE id = $1;",
@@ -72,26 +82,26 @@ impl CommentsDb for SocialDb {
         Ok(res.unwrap_or(false))
     }
 
-    async fn toggle_comment_like(&self, comment_id: i64, user_id: i64) -> sqlx::Result<()> {
-        sqlx::query!(
-            r"
-            WITH cte AS (
+    async fn toggle_comment_like(&self, comment_id: i64, user_id: i64) -> sqlx::Result<bool> {
+        sqlx::query_scalar!(
+            r#"
+            WITH deleted AS (
                 DELETE FROM comment_likes
-                WHERE comment_id = $1 AND user_id = $2
+                WHERE user_id = $1 AND comment_id = $2
+                RETURNING 1
+            ), inserted AS (
+                INSERT INTO comment_likes (user_id, comment_id)
+                SELECT $1, $2
+                WHERE NOT EXISTS (SELECT 1 FROM deleted)
+                ON CONFLICT (user_id, comment_id) DO NOTHING
                 RETURNING 1
             )
-            INSERT INTO comment_likes (user_id, comment_id)
-            SELECT $1, $2
-            WHERE NOT EXISTS (SELECT 1 FROM cte)
-            ON CONFLICT (user_id, comment_id) DO NOTHING
-        ",
+            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_liked!";"#,
             user_id,
             comment_id
         )
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
+        .fetch_one(&self.pool)
+        .await
     }
 
     async fn update_comment(&self, comment_id: i64, new_content: String) -> sqlx::Result<()> {
@@ -114,7 +124,7 @@ impl CommentsDb for SocialDb {
         music_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<MusicCommentEntry>)> {
+    ) -> sqlx::Result<(i64, Vec<CommentData>)> {
         let mut tx = self.pool.begin().await?;
 
         let res = sqlx::query!(
@@ -122,6 +132,7 @@ impl CommentsDb for SocialDb {
             SELECT
                 C.id,
                 C.commenter_id,
+                C.music_id,
                 C.content,
                 C.created_at,
                 COUNT(CL.user_id) likes_count,
@@ -134,9 +145,9 @@ impl CommentsDb for SocialDb {
             WHERE C.music_id = $1
             GROUP BY C.id
             ORDER BY C.created_at DESC
-            LIMIT 32 OFFSET $2;",
+            LIMIT 10 OFFSET $2;",
             music_id,
-            (page_number - 1) * 32,
+            (page_number - 1) * 10,
             requester_id,
         )
         .fetch_all(&mut *tx)
@@ -160,12 +171,13 @@ impl CommentsDb for SocialDb {
         Ok((
             total_pages,
             res.into_iter()
-                .map(|v| MusicCommentEntry {
+                .map(|v| CommentData {
                     comment_id: v.id,
                     commenter_id: v.commenter_id,
+                    music_id: v.music_id,
                     content: v.content,
                     created_at: v.created_at,
-                    likes_count: v.likes_count.unwrap_or(0),
+                    like_count: v.likes_count.unwrap_or(0),
                     is_liked: v.is_liked.unwrap_or(false),
                 })
                 .collect(),
@@ -177,13 +189,14 @@ impl CommentsDb for SocialDb {
         user_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<UserCommentEntry>)> {
+    ) -> sqlx::Result<(i64, Vec<CommentData>)> {
         let mut tx = self.pool.begin().await?;
 
         let res = sqlx::query!(
             r"
             SELECT
                 C.id,
+                C.commenter_id,
                 C.content,
                 C.music_id,
                 C.created_at,
@@ -197,9 +210,9 @@ impl CommentsDb for SocialDb {
             WHERE C.commenter_id = $1
             GROUP BY C.id
             ORDER BY C.created_at DESC
-            LIMIT 32 OFFSET $2;",
+            LIMIT 10 OFFSET $2;",
             user_id,
-            (page_number - 1) * 32,
+            (page_number - 1) * 10,
             requester_id,
         )
         .fetch_all(&mut *tx)
@@ -223,12 +236,13 @@ impl CommentsDb for SocialDb {
         Ok((
             total_pages,
             res.into_iter()
-                .map(|v| UserCommentEntry {
+                .map(|v| CommentData {
                     comment_id: v.id,
+                    commenter_id: v.commenter_id,
                     music_id: v.music_id,
                     content: v.content,
                     created_at: v.created_at,
-                    likes_count: v.likes_count.unwrap_or(0),
+                    like_count: v.likes_count.unwrap_or(0),
                     is_liked: v.is_liked.unwrap_or(false),
                 })
                 .collect(),
@@ -236,19 +250,12 @@ impl CommentsDb for SocialDb {
     }
 }
 
-pub struct MusicCommentEntry {
+pub struct CommentData {
     pub comment_id: i64,
     pub commenter_id: i64,
-    pub content: String,
-    pub created_at: time::OffsetDateTime,
-    pub likes_count: i64,
-    pub is_liked: bool,
-}
-pub struct UserCommentEntry {
-    pub comment_id: i64,
     pub music_id: i64,
     pub content: String,
     pub created_at: time::OffsetDateTime,
-    pub likes_count: i64,
+    pub like_count: i64,
     pub is_liked: bool,
 }

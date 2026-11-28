@@ -1,0 +1,36 @@
+use crate::database;
+
+tonic::include_proto!("social");
+
+impl From<database::comments::CommentData> for CommentData {
+    fn from(comment: database::comments::CommentData) -> Self {
+        CommentData {
+            comment_id: comment.comment_id,
+            commenter_id: comment.commenter_id,
+            music_id: comment.music_id,
+            content: comment.content,
+            created_at: comment.created_at.unix_timestamp(),
+            like_count: comment.like_count,
+            is_liked: comment.is_liked,
+        }
+    }
+}
+
+impl From<database::follows::FollowsCountData> for FollowsCountData {
+    fn from(follows_count: database::follows::FollowsCountData) -> Self {
+        FollowsCountData {
+            following_count: follows_count.following_count,
+            follower_count: follows_count.follower_count,
+            is_followed: follows_count.is_followed,
+        }
+    }
+}
+
+impl From<database::follows::FollowData> for FollowData {
+    fn from(follow: database::follows::FollowData) -> Self {
+        FollowData {
+            user_id: follow.user_id,
+            follows_count: Some(FollowsCountData::from(follow.follows_count)),
+        }
+    }
+}

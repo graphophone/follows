@@ -6,16 +6,16 @@ pub trait CommentsDb {
     async fn create_comment(
         &self,
         user_id: i64,
-        music_id: i64,
+        track_id: i64,
         content: String,
     ) -> sqlx::Result<()>;
     async fn delete_comment(&self, comment_id: i64) -> sqlx::Result<()>;
     async fn update_comment(&self, comment_id: i64, new_content: String) -> sqlx::Result<()>;
     async fn check_owner(&self, comment_id: i64, user_id: i64) -> sqlx::Result<bool>;
     async fn toggle_comment_like(&self, comment_id: i64, user_id: i64) -> sqlx::Result<bool>;
-    async fn get_music_comments(
+    async fn get_track_comments(
         &self,
-        music_id: i64,
+        track_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<(i64, Vec<CommentData>)>;
@@ -31,16 +31,16 @@ impl CommentsDb for SocialDb {
     async fn create_comment(
         &self,
         user_id: i64,
-        music_id: i64,
+        track_id: i64,
         content: String,
     ) -> sqlx::Result<()> {
         sqlx::query!(
             r"
-            INSERT INTO comments (commenter_id, music_id, content)
+            INSERT INTO comments (commenter_id, track_id, content)
             VALUES ($1, $2, $3)
             RETURNING id, commenter_id, content, created_at;",
             user_id,
-            music_id,
+            track_id,
             content,
         )
         .fetch_one(&self.pool)
@@ -119,9 +119,9 @@ impl CommentsDb for SocialDb {
         Ok(())
     }
 
-    async fn get_music_comments(
+    async fn get_track_comments(
         &self,
-        music_id: i64,
+        track_id: i64,
         page_number: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<(i64, Vec<CommentData>)> {
@@ -132,7 +132,7 @@ impl CommentsDb for SocialDb {
             SELECT
                 C.id,
                 C.commenter_id,
-                C.music_id,
+                C.track_id,
                 C.content,
                 C.created_at,
                 COUNT(CL.user_id) likes_count,
@@ -142,11 +142,11 @@ impl CommentsDb for SocialDb {
             FROM comments C
             LEFT JOIN comment_likes CL
             ON C.id = CL.comment_id
-            WHERE C.music_id = $1
+            WHERE C.track_id = $1
             GROUP BY C.id
             ORDER BY C.created_at DESC
             LIMIT 10 OFFSET $2;",
-            music_id,
+            track_id,
             (page_number - 1) * 10,
             requester_id,
         )
@@ -157,8 +157,8 @@ impl CommentsDb for SocialDb {
             r"
             SELECT COUNT(*)
             FROM comments
-            WHERE music_id = $1;",
-            music_id
+            WHERE track_id = $1;",
+            track_id
         )
         .fetch_one(&mut *tx)
         .await?
@@ -174,7 +174,7 @@ impl CommentsDb for SocialDb {
                 .map(|v| CommentData {
                     comment_id: v.id,
                     commenter_id: v.commenter_id,
-                    music_id: v.music_id,
+                    track_id: v.track_id,
                     content: v.content,
                     created_at: v.created_at,
                     like_count: v.likes_count.unwrap_or(0),
@@ -198,7 +198,7 @@ impl CommentsDb for SocialDb {
                 C.id,
                 C.commenter_id,
                 C.content,
-                C.music_id,
+                C.track_id,
                 C.created_at,
                 COUNT(CL.user_id) likes_count,
                 (SELECT EXISTS (
@@ -239,7 +239,7 @@ impl CommentsDb for SocialDb {
                 .map(|v| CommentData {
                     comment_id: v.id,
                     commenter_id: v.commenter_id,
-                    music_id: v.music_id,
+                    track_id: v.track_id,
                     content: v.content,
                     created_at: v.created_at,
                     like_count: v.likes_count.unwrap_or(0),
@@ -253,7 +253,7 @@ impl CommentsDb for SocialDb {
 pub struct CommentData {
     pub comment_id: i64,
     pub commenter_id: i64,
-    pub music_id: i64,
+    pub track_id: i64,
     pub content: String,
     pub created_at: time::OffsetDateTime,
     pub like_count: i64,

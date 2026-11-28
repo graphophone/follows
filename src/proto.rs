@@ -7,7 +7,7 @@ impl From<database::comments::CommentData> for CommentData {
         CommentData {
             comment_id: comment.comment_id,
             commenter_id: comment.commenter_id,
-            music_id: comment.music_id,
+            track_id: comment.track_id,
             content: comment.content,
             created_at: comment.created_at.unix_timestamp(),
             like_count: comment.like_count,

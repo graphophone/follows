@@ -6,7 +6,7 @@ use crate::{
     database::{SocialDb, comments::CommentsDb},
     proto::{
         CheckCommentOwnerReq, CommentData, CommentId, CommentLikeData, CommentsPage,
-        CreateCommentReq, Empty, GetMusicCommentsReq, GetUserCommentsReq, ToggleCommentLikeReq,
+        CreateCommentReq, Empty, GetTrackCommentsReq, GetUserCommentsReq, ToggleCommentLikeReq,
         UpdateCommentReq, comments_server::Comments,
     },
 };
@@ -30,7 +30,7 @@ impl Comments for CommentsService {
         let req = req.into_inner();
 
         self.social_db
-            .create_comment(req.user_id, req.music_id, req.content)
+            .create_comment(req.user_id, req.track_id, req.content)
             .await
             .map_err(|_| Status::internal("failed to create comment"))?;
 
@@ -96,15 +96,15 @@ impl Comments for CommentsService {
         Ok(Response::new(CommentLikeData { is_liked }))
     }
 
-    async fn get_music_comments(
+    async fn get_track_comments(
         &self,
-        req: Request<GetMusicCommentsReq>,
+        req: Request<GetTrackCommentsReq>,
     ) -> Result<Response<CommentsPage>, Status> {
         let req = req.into_inner();
 
         let (total_pages, comments) = self
             .social_db
-            .get_music_comments(req.music_id, req.page_number, req.requester_id)
+            .get_track_comments(req.track_id, req.page_number, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get comments"))?;
 

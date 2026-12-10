@@ -9,6 +9,7 @@ use crate::{
         CreateCommentReq, Empty, GetTrackCommentsReq, GetUserCommentsReq, ToggleCommentLikeReq,
         UpdateCommentReq, comments_server::Comments,
     },
+    services::get_page_last_id,
 };
 
 pub struct CommentsService {
@@ -102,14 +103,19 @@ impl Comments for CommentsService {
     ) -> Result<Response<CommentsPage>, Status> {
         let req = req.into_inner();
 
-        let (total_pages, comments) = self
+        let comments = self
             .social_db
-            .get_track_comments(req.track_id, req.page_number, req.requester_id)
+            .get_track_comments(req.track_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get comments"))?;
+        let last_id = get_page_last_id(
+            comments.len(),
+            req.limit,
+            comments.last().map(|v| v.comment_id),
+        );
 
         Ok(Response::new(CommentsPage {
-            total_pages,
+            last_id,
             comments: comments.into_iter().map(CommentData::from).collect(),
         }))
     }
@@ -120,14 +126,19 @@ impl Comments for CommentsService {
     ) -> Result<Response<CommentsPage>, Status> {
         let req = req.into_inner();
 
-        let (total_pages, comments) = self
+        let comments = self
             .social_db
-            .get_user_comments(req.user_id, req.page_number, req.requester_id)
+            .get_user_comments(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get comments"))?;
+        let last_id = get_page_last_id(
+            comments.len(),
+            req.limit,
+            comments.last().map(|v| v.comment_id),
+        );
 
         Ok(Response::new(CommentsPage {
-            total_pages,
+            last_id,
             comments: comments.into_iter().map(CommentData::from).collect(),
         }))
     }

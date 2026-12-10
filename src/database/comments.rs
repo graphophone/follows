@@ -16,15 +16,17 @@ pub trait CommentsDb {
     async fn get_track_comments(
         &self,
         track_id: i64,
-        page_number: i64,
+        last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<CommentData>)>;
+    ) -> sqlx::Result<Vec<CommentData>>;
     async fn get_user_comments(
         &self,
         user_id: i64,
-        page_number: i64,
+        last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<CommentData>)>;
+    ) -> sqlx::Result<Vec<CommentData>>;
 }
 
 impl CommentsDb for SocialDb {
@@ -122,131 +124,71 @@ impl CommentsDb for SocialDb {
     async fn get_track_comments(
         &self,
         track_id: i64,
-        page_number: i64,
+        last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<CommentData>)> {
-        let mut tx = self.pool.begin().await?;
-
-        let res = sqlx::query!(
-            r"
+    ) -> sqlx::Result<Vec<CommentData>> {
+        sqlx::query_as!(
+            CommentData,
+            r#"
             SELECT
-                C.id,
+                C.id comment_id,
                 C.commenter_id,
                 C.track_id,
                 C.content,
                 C.created_at,
-                COUNT(CL.user_id) likes_count,
-                (SELECT EXISTS (
-                    SELECT 1 FROM comment_likes
-                    WHERE comment_id = C.id AND user_id = $3)) is_liked
+                COUNT(CL.user_id) "like_count!",
+                COALESCE(BOOL_OR(CL.user_id = $4), FALSE) "is_liked!"
             FROM comments C
             LEFT JOIN comment_likes CL
             ON C.id = CL.comment_id
             WHERE C.track_id = $1
+                  AND C.id < $2
             GROUP BY C.id
-            ORDER BY C.created_at DESC
-            LIMIT 10 OFFSET $2;",
+            ORDER BY C.id DESC
+            LIMIT $3;"#,
             track_id,
-            (page_number - 1) * 10,
+            last_id.unwrap_or(i64::MAX),
+            limit,
             requester_id,
         )
-        .fetch_all(&mut *tx)
-        .await?;
-
-        let total_count = sqlx::query_scalar!(
-            r"
-            SELECT COUNT(*)
-            FROM comments
-            WHERE track_id = $1;",
-            track_id
-        )
-        .fetch_one(&mut *tx)
-        .await?
-        .unwrap_or(0);
-
-        let total_pages = ((total_count as f64) / 10.0).ceil() as i64;
-
-        tx.commit().await?;
-
-        Ok((
-            total_pages,
-            res.into_iter()
-                .map(|v| CommentData {
-                    comment_id: v.id,
-                    commenter_id: v.commenter_id,
-                    track_id: v.track_id,
-                    content: v.content,
-                    created_at: v.created_at,
-                    like_count: v.likes_count.unwrap_or(0),
-                    is_liked: v.is_liked.unwrap_or(false),
-                })
-                .collect(),
-        ))
+        .fetch_all(&self.pool)
+        .await
     }
 
     async fn get_user_comments(
         &self,
         user_id: i64,
-        page_number: i64,
+        last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<CommentData>)> {
-        let mut tx = self.pool.begin().await?;
-
-        let res = sqlx::query!(
-            r"
+    ) -> sqlx::Result<Vec<CommentData>> {
+        sqlx::query_as!(
+            CommentData,
+            r#"
             SELECT
-                C.id,
+                C.id comment_id,
                 C.commenter_id,
-                C.content,
                 C.track_id,
+                C.content,
                 C.created_at,
-                COUNT(CL.user_id) likes_count,
-                (SELECT EXISTS (
-                    SELECT 1 FROM comment_likes
-                    WHERE comment_id = C.id AND user_id = $3)) is_liked
+                COUNT(CL.user_id) "like_count!",
+                COALESCE(BOOL_OR(CL.user_id = $4), FALSE) "is_liked!"
             FROM comments C
             LEFT JOIN comment_likes CL
             ON C.id = CL.comment_id
             WHERE C.commenter_id = $1
+                  AND C.id < $2
             GROUP BY C.id
-            ORDER BY C.created_at DESC
-            LIMIT 10 OFFSET $2;",
+            ORDER BY C.id DESC
+            LIMIT $3;"#,
             user_id,
-            (page_number - 1) * 10,
+            last_id.unwrap_or(i64::MAX),
+            limit,
             requester_id,
         )
-        .fetch_all(&mut *tx)
-        .await?;
-
-        let total_count = sqlx::query_scalar!(
-            r"
-            SELECT COUNT(*)
-            FROM comments
-            WHERE commenter_id = $1;",
-            user_id
-        )
-        .fetch_one(&mut *tx)
-        .await?
-        .unwrap_or(0);
-
-        let total_pages = ((total_count as f64) / 10.0).ceil() as i64;
-
-        tx.commit().await?;
-
-        Ok((
-            total_pages,
-            res.into_iter()
-                .map(|v| CommentData {
-                    comment_id: v.id,
-                    commenter_id: v.commenter_id,
-                    track_id: v.track_id,
-                    content: v.content,
-                    created_at: v.created_at,
-                    like_count: v.likes_count.unwrap_or(0),
-                    is_liked: v.is_liked.unwrap_or(false),
-                })
-                .collect(),
-        ))
+        .fetch_all(&self.pool)
+        .await
     }
 }
 

@@ -8,6 +8,7 @@ use crate::{
         FollowData, FollowsCountData, FollowsPage, GetFollowsCountReq, GetFollowsReq,
         ToggleFollowReq, UserFollowData, follows_server::Follows,
     },
+    services::get_page_last_id,
 };
 
 pub struct FollowsService {
@@ -58,14 +59,19 @@ impl Follows for FollowsService {
     ) -> Result<Response<FollowsPage>, Status> {
         let req = req.into_inner();
 
-        let (total_pages, follows) = self
+        let follows = self
             .social_db
-            .get_followers(req.user_id, req.page_number, req.requester_id)
+            .get_followers(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get followers"))?;
+        let last_id = get_page_last_id(
+            follows.len(),
+            req.limit,
+            follows.last().map(|v| v.follow_id),
+        );
 
         Ok(Response::new(FollowsPage {
-            total_pages,
+            last_id,
             follows: follows.into_iter().map(FollowData::from).collect(),
         }))
     }
@@ -76,14 +82,42 @@ impl Follows for FollowsService {
     ) -> Result<Response<FollowsPage>, Status> {
         let req = req.into_inner();
 
-        let (total_pages, follows) = self
+        let follows = self
             .social_db
-            .get_followings(req.user_id, req.page_number, req.requester_id)
+            .get_followings(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get followings"))?;
+        let last_id = get_page_last_id(
+            follows.len(),
+            req.limit,
+            follows.last().map(|v| v.follow_id),
+        );
 
         Ok(Response::new(FollowsPage {
-            total_pages,
+            last_id,
+            follows: follows.into_iter().map(FollowData::from).collect(),
+        }))
+    }
+
+    async fn get_recent_user_follows(
+        &self,
+        req: Request<GetFollowsReq>,
+    ) -> Result<Response<FollowsPage>, Status> {
+        let req = req.into_inner();
+
+        let follows = self
+            .social_db
+            .get_recent_user_follows(req.user_id, req.last_id, req.limit, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get recent user follows"))?;
+        let last_id = get_page_last_id(
+            follows.len(),
+            req.limit,
+            follows.last().map(|v| v.follow_id),
+        );
+
+        Ok(Response::new(FollowsPage {
+            last_id,
             follows: follows.into_iter().map(FollowData::from).collect(),
         }))
     }

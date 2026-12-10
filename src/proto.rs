@@ -31,6 +31,8 @@ impl From<database::follows::FollowData> for FollowData {
         FollowData {
             user_id: follow.user_id,
             follows_count: Some(FollowsCountData::from(follow.follows_count)),
+            follow_id: follow.follow_id,
+            created_at: follow.created_at.unix_timestamp(),
         }
     }
 }

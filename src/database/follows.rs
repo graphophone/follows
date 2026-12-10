@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use sqlx::types::time::OffsetDateTime;
 
 use crate::database::SocialDb;
 
@@ -12,15 +13,24 @@ pub trait FollowsDb {
     async fn get_followers(
         &self,
         user_id: i64,
-        page_number: i64,
+        last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<FollowData>)>;
+    ) -> sqlx::Result<Vec<FollowData>>;
     async fn get_followings(
         &self,
         user_id: i64,
-        page_number: i64,
+        last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<FollowData>)>;
+    ) -> sqlx::Result<Vec<FollowData>>;
+    async fn get_recent_user_follows(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<FollowData>>;
 }
 
 impl FollowsDb for SocialDb {
@@ -77,14 +87,16 @@ impl FollowsDb for SocialDb {
     async fn get_followers(
         &self,
         user_id: i64,
-        page_number: i64,
+        last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<FollowData>)> {
-        let mut tx = self.pool.begin().await?;
-
-        let follows = sqlx::query!(
+    ) -> sqlx::Result<Vec<FollowData>> {
+        let records = sqlx::query!(
             r"
-            SELECT F1.follower_id,
+            SELECT
+                F1.id,
+                F1.created_at,
+                F1.follower_id,
                 (SELECT COUNT(*) FROM follows WHERE follower_id = F1.follower_id) followings_count,
                 (SELECT COUNT(*) FROM follows WHERE followee_id = F1.follower_id) followers_count,
                 (SELECT EXISTS (
@@ -93,52 +105,45 @@ impl FollowsDb for SocialDb {
                 ) is_followed
             FROM follows F1
             WHERE F1.followee_id = $1
-            ORDER BY F1.created_at
-            LIMIT 32 OFFSET $2;",
+                  AND F1.id > $2
+            ORDER BY F1.id
+            LIMIT $4;",
             user_id,
-            (page_number - 1) * 32,
+            last_id.unwrap_or(i64::MIN),
             requester_id,
+            limit,
         )
-        .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .map(|v| FollowData {
-            user_id: v.follower_id,
-            follows_count: FollowsCountData {
-                following_count: v.followings_count.unwrap_or(0),
-                follower_count: v.followers_count.unwrap_or(0),
-                is_followed: v.is_followed.unwrap_or(false),
-            },
-        })
-        .collect();
-
-        let count = sqlx::query_scalar!(
-            r"
-            SELECT COUNT(*)
-            FROM follows
-            WHERE followee_id = $1;",
-            user_id
-        )
-        .fetch_one(&mut *tx)
+        .fetch_all(&self.pool)
         .await?;
-        tx.commit().await?;
 
-        let count = (count.unwrap_or(0) as f64 / 32.0).ceil() as i64;
-
-        Ok((count, follows))
+        Ok(records
+            .into_iter()
+            .map(|v| FollowData {
+                follow_id: v.id,
+                created_at: v.created_at,
+                user_id: v.follower_id,
+                follows_count: FollowsCountData {
+                    following_count: v.followings_count.unwrap_or(0),
+                    follower_count: v.followers_count.unwrap_or(0),
+                    is_followed: v.is_followed.unwrap_or(false),
+                },
+            })
+            .collect())
     }
 
     async fn get_followings(
         &self,
         user_id: i64,
-        page_number: i64,
+        last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(i64, Vec<FollowData>)> {
-        let mut tx = self.pool.begin().await?;
-
-        let follows = sqlx::query!(
+    ) -> sqlx::Result<Vec<FollowData>> {
+        let records = sqlx::query!(
             r"
-            SELECT F1.followee_id,
+            SELECT
+                F1.id,
+                F1.created_at,
+                F1.followee_id,
                 (SELECT COUNT(*) FROM follows WHERE follower_id = F1.followee_id) followings_count,
                 (SELECT COUNT(*) FROM follows WHERE followee_id = F1.followee_id) followers_count,
                 (SELECT EXISTS (
@@ -147,39 +152,77 @@ impl FollowsDb for SocialDb {
                 ) is_followed
             FROM follows F1
             WHERE F1.follower_id = $1
-            ORDER BY F1.created_at
-            LIMIT 32 OFFSET $2;",
+                  AND F1.id > $2
+            ORDER BY F1.id
+            LIMIT $4;",
             user_id,
-            (page_number - 1) * 32,
+            last_id.unwrap_or(i64::MIN),
             requester_id,
+            limit,
         )
-        .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .map(|v| FollowData {
-            user_id: v.followee_id,
-            follows_count: FollowsCountData {
-                following_count: v.followings_count.unwrap_or(0),
-                follower_count: v.followers_count.unwrap_or(0),
-                is_followed: v.is_followed.unwrap_or(false),
-            },
-        })
-        .collect();
-
-        let count = sqlx::query_scalar!(
-            r"
-            SELECT COUNT(*)
-            FROM follows
-            WHERE follower_id = $1;",
-            user_id,
-        )
-        .fetch_one(&mut *tx)
+        .fetch_all(&self.pool)
         .await?;
-        tx.commit().await?;
 
-        let count = (count.unwrap_or(0) as f64 / 32.0).ceil() as i64;
+        Ok(records
+            .into_iter()
+            .map(|v| FollowData {
+                follow_id: v.id,
+                created_at: v.created_at,
+                user_id: v.followee_id,
+                follows_count: FollowsCountData {
+                    following_count: v.followings_count.unwrap_or(0),
+                    follower_count: v.followers_count.unwrap_or(0),
+                    is_followed: v.is_followed.unwrap_or(false),
+                },
+            })
+            .collect())
+    }
 
-        Ok((count, follows))
+    async fn get_recent_user_follows(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<FollowData>> {
+        let records = sqlx::query!(
+            r"
+            SELECT
+                F1.id,
+                F1.created_at,
+                F1.followee_id,
+                (SELECT COUNT(*) FROM follows WHERE follower_id = F1.followee_id) followings_count,
+                (SELECT COUNT(*) FROM follows WHERE followee_id = F1.followee_id) followers_count,
+                (SELECT EXISTS (
+                    SELECT 1 FROM follows
+                    WHERE follower_id = $3 AND followee_id = F1.followee_id)
+                ) is_followed
+            FROM follows F1
+            WHERE F1.follower_id = $1
+                  AND F1.id < $2
+            ORDER BY F1.id DESC
+            LIMIT $4;",
+            user_id,
+            last_id.unwrap_or(i64::MAX),
+            requester_id,
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|v| FollowData {
+                follow_id: v.id,
+                created_at: v.created_at,
+                user_id: v.followee_id,
+                follows_count: FollowsCountData {
+                    following_count: v.followings_count.unwrap_or(0),
+                    follower_count: v.followers_count.unwrap_or(0),
+                    is_followed: v.is_followed.unwrap_or(false),
+                },
+            })
+            .collect())
     }
 }
 
@@ -190,8 +233,9 @@ pub struct FollowsCountData {
     pub is_followed: bool,
 }
 
-#[derive(Deserialize)]
 pub struct FollowData {
+    pub follow_id: i64,
+    pub created_at: OffsetDateTime,
     pub user_id: i64,
     pub follows_count: FollowsCountData,
 }

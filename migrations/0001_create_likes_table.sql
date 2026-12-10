@@ -1,12 +1,16 @@
 CREATE TABLE IF NOT EXISTS follows (
+    id BIGSERIAL PRIMARY KEY,
     followee_id BIGINT NOT NULL,
     follower_id BIGINT NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
     UNIQUE (followee_id, follower_id)
 );
 
-CREATE INDEX idx_follows_follower_created
-ON follows (follower_id, created_at, followee_id);
+CREATE INDEX idx_follows_follower_id
+ON follows (follower_id, id);
+
+CREATE INDEX idx_follows_followee_id
+ON follows (followee_id, id);
 
 CREATE TABLE IF NOT EXISTS comments (
     id BIGSERIAL PRIMARY KEY,
@@ -23,4 +27,7 @@ CREATE TABLE IF NOT EXISTS comment_likes (
 );
 
 CREATE INDEX idx_comments_track_id
-ON comments (track_id, created_at);
+ON comments (track_id, id);
+
+CREATE INDEX idx_comments_commenter_id
+ON comments (commenter_id, id);

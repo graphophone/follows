@@ -31,6 +31,19 @@ pub trait FollowsDb {
         limit: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<FollowData>>;
+    async fn get_recent_followings_follows(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<RecentFollowData>>;
+    async fn get_followings_ids(&self, user_id: i64) -> sqlx::Result<Vec<i64>>;
+    async fn get_trending_users(
+        &self,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<TrendingUserData>>;
 }
 
 impl FollowsDb for SocialDb {
@@ -224,6 +237,111 @@ impl FollowsDb for SocialDb {
             })
             .collect())
     }
+
+    async fn get_recent_followings_follows(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<RecentFollowData>> {
+        let records = sqlx::query!(
+            r"
+            SELECT
+                F1.id,
+                F1.created_at,
+                F1.follower_id,
+                F1.followee_id,
+                (SELECT COUNT(*) FROM follows WHERE follower_id = F1.followee_id) followings_count,
+                (SELECT COUNT(*) FROM follows WHERE followee_id = F1.followee_id) followers_count,
+                (SELECT EXISTS (
+                    SELECT 1 FROM follows
+                    WHERE follower_id = $3 AND followee_id = F1.followee_id)
+                ) is_followed
+            FROM follows F1
+            JOIN follows F2
+            ON F2.followee_id = F1.follower_id
+            WHERE F2.follower_id = $1
+                  AND F1.id < $2
+            ORDER BY F1.id DESC
+            LIMIT $4;",
+            user_id,
+            last_id.unwrap_or(i64::MAX),
+            requester_id,
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|v| RecentFollowData {
+                follower_id: v.follower_id,
+                follow: FollowData {
+                    follow_id: v.id,
+                    created_at: v.created_at,
+                    user_id: v.followee_id,
+                    follows_count: FollowsCountData {
+                        following_count: v.followings_count.unwrap_or(0),
+                        follower_count: v.followers_count.unwrap_or(0),
+                        is_followed: v.is_followed.unwrap_or(false),
+                    },
+                },
+            })
+            .collect())
+    }
+
+    async fn get_followings_ids(&self, user_id: i64) -> sqlx::Result<Vec<i64>> {
+        sqlx::query_scalar!(
+            r"
+            SELECT followee_id
+            FROM follows
+            WHERE follower_id = $1;",
+            user_id
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn get_trending_users(
+        &self,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<TrendingUserData>> {
+        let records = sqlx::query!(
+            r"
+            SELECT
+                F1.followee_id,
+                (SELECT COUNT(*) FROM follows WHERE follower_id = F1.followee_id) followings_count,
+                COUNT(*) followers_count,
+                BOOL_OR(F1.follower_id = $1) is_followed
+            FROM follows F1
+            GROUP BY F1.followee_id
+            ORDER BY
+                COUNT(*) FILTER (
+                    WHERE F1.created_at > NOW() - INTERVAL '7 days'
+                ) DESC,
+                COUNT(*) DESC,
+                F1.followee_id DESC
+            LIMIT $2;",
+            requester_id,
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|v| TrendingUserData {
+                user_id: v.followee_id,
+                follows_count: FollowsCountData {
+                    following_count: v.followings_count.unwrap_or(0),
+                    follower_count: v.followers_count.unwrap_or(0),
+                    is_followed: v.is_followed.unwrap_or(false),
+                },
+            })
+            .collect())
+    }
 }
 
 #[derive(Deserialize)]
@@ -236,6 +354,16 @@ pub struct FollowsCountData {
 pub struct FollowData {
     pub follow_id: i64,
     pub created_at: OffsetDateTime,
+    pub user_id: i64,
+    pub follows_count: FollowsCountData,
+}
+
+pub struct RecentFollowData {
+    pub follower_id: i64,
+    pub follow: FollowData,
+}
+
+pub struct TrendingUserData {
     pub user_id: i64,
     pub follows_count: FollowsCountData,
 }

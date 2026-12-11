@@ -5,8 +5,10 @@ use tonic::{Request, Response, Status, async_trait};
 use crate::{
     database::{SocialDb, follows::FollowsDb},
     proto::{
-        FollowData, FollowsCountData, FollowsPage, GetFollowsCountReq, GetFollowsReq,
-        ToggleFollowReq, UserFollowData, follows_server::Follows,
+        FollowData, FollowingsIds, FollowsCountData, FollowsPage, GetFollowingsIdsReq,
+        GetFollowsCountReq, GetFollowsReq, GetTrendingUsersReq, RecentFollowData,
+        RecentFollowsPage, ToggleFollowReq, TrendingUserData, TrendingUsersData, UserFollowData,
+        follows_server::Follows,
     },
     services::get_page_last_id,
 };
@@ -120,5 +122,61 @@ impl Follows for FollowsService {
             last_id,
             follows: follows.into_iter().map(FollowData::from).collect(),
         }))
+    }
+
+    async fn get_recent_followings_follows(
+        &self,
+        req: Request<GetFollowsReq>,
+    ) -> Result<Response<RecentFollowsPage>, Status> {
+        let req = req.into_inner();
+
+        let follows = self
+            .social_db
+            .get_recent_followings_follows(req.user_id, req.last_id, req.limit, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get recent followings follows"))?;
+        let last_id = get_page_last_id(
+            follows.len(),
+            req.limit,
+            follows.last().map(|v| v.follow.follow_id),
+        );
+
+        Ok(Response::new(RecentFollowsPage {
+            last_id,
+            follows: follows.into_iter().map(RecentFollowData::from).collect(),
+        }))
+    }
+
+    async fn get_followings_ids(
+        &self,
+        req: Request<GetFollowingsIdsReq>,
+    ) -> Result<Response<FollowingsIds>, Status> {
+        let req = req.into_inner();
+
+        let user_ids = self
+            .social_db
+            .get_followings_ids(req.user_id)
+            .await
+            .map_err(|_| Status::internal("failed to get followings ids"))?;
+
+        Ok(Response::new(FollowingsIds { user_ids }))
+    }
+
+    async fn get_trending_users(
+        &self,
+        req: Request<GetTrendingUsersReq>,
+    ) -> Result<Response<TrendingUsersData>, Status> {
+        let req = req.into_inner();
+
+        let users = self
+            .social_db
+            .get_trending_users(req.limit, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get trending users"))?
+            .into_iter()
+            .map(TrendingUserData::from)
+            .collect();
+
+        Ok(Response::new(TrendingUsersData { users }))
     }
 }

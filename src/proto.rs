@@ -36,3 +36,21 @@ impl From<database::follows::FollowData> for FollowData {
         }
     }
 }
+
+impl From<database::follows::RecentFollowData> for RecentFollowData {
+    fn from(recent_follow: database::follows::RecentFollowData) -> Self {
+        RecentFollowData {
+            follower_id: recent_follow.follower_id,
+            follow: Some(FollowData::from(recent_follow.follow)),
+        }
+    }
+}
+
+impl From<database::follows::TrendingUserData> for TrendingUserData {
+    fn from(user: database::follows::TrendingUserData) -> Self {
+        TrendingUserData {
+            user_id: user.user_id,
+            follows_count: Some(FollowsCountData::from(user.follows_count)),
+        }
+    }
+}

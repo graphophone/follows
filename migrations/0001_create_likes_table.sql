@@ -31,3 +31,6 @@ ON comments (track_id, id);
 
 CREATE INDEX idx_comments_commenter_id
 ON comments (commenter_id, id);
+
+CREATE INDEX idx_comment_likes_comment_id
+ON comment_likes (comment_id);

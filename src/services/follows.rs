@@ -6,9 +6,9 @@ use crate::{
     database::{SocialDb, follows::FollowsDb},
     proto::{
         FollowData, FollowingsIds, FollowsCountData, FollowsPage, GetFollowingsIdsReq,
-        GetFollowsCountReq, GetFollowsReq, GetTrendingUsersReq, RecentFollowData,
-        RecentFollowsPage, ToggleFollowReq, TrendingUserData, TrendingUsersData, UserFollowData,
-        follows_server::Follows,
+        GetFollowsCountReq, GetFollowsCountsReq, GetFollowsReq, GetTrendingUsersReq,
+        RecentFollowData, RecentFollowsPage, ToggleFollowReq, TrendingUserData, TrendingUsersData,
+        UserFollowData, UserFollowsCountData, UsersFollowsCountData, follows_server::Follows,
     },
     services::get_page_last_id,
 };
@@ -38,6 +38,24 @@ impl Follows for FollowsService {
             .map_err(|_| Status::internal("failed to get user follows count"))?;
 
         Ok(Response::new(FollowsCountData::from(follows_count)))
+    }
+
+    async fn get_follows_counts(
+        &self,
+        req: Request<GetFollowsCountsReq>,
+    ) -> Result<Response<UsersFollowsCountData>, Status> {
+        let req = req.into_inner();
+
+        let users = self
+            .social_db
+            .get_follows_counts(&req.user_ids, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get users follows counts"))?
+            .into_iter()
+            .map(UserFollowsCountData::from)
+            .collect();
+
+        Ok(Response::new(UsersFollowsCountData { users }))
     }
 
     async fn toggle_follow(

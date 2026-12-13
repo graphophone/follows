@@ -9,6 +9,11 @@ pub trait FollowsDb {
         user_id: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<FollowsCountData>;
+    async fn get_follows_counts(
+        &self,
+        user_ids: &[i64],
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<UserFollowsCountData>>;
     async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<bool>;
     async fn get_followers(
         &self,
@@ -73,6 +78,41 @@ impl FollowsDb for SocialDb {
             follower_count: res.followers_count.unwrap_or(0),
             is_followed: res.is_followed.unwrap_or(false),
         })
+    }
+
+    async fn get_follows_counts(
+        &self,
+        user_ids: &[i64],
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<UserFollowsCountData>> {
+        let records = sqlx::query!(
+            r#"
+            SELECT
+                U.user_id AS "user_id!",
+                (SELECT COUNT(*) FROM follows WHERE follower_id = U.user_id) followings_count,
+                (SELECT COUNT(*) FROM follows WHERE followee_id = U.user_id) followers_count,
+                (SELECT EXISTS (
+                    SELECT 1 FROM follows
+                    WHERE follower_id = $2 AND followee_id = U.user_id)
+                ) is_followed
+            FROM UNNEST($1::bigint[]) U(user_id);"#,
+            user_ids,
+            requester_id
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|v| UserFollowsCountData {
+                user_id: v.user_id,
+                follows_count: FollowsCountData {
+                    following_count: v.followings_count.unwrap_or(0),
+                    follower_count: v.followers_count.unwrap_or(0),
+                    is_followed: v.is_followed.unwrap_or(false),
+                },
+            })
+            .collect())
     }
 
     async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<bool> {
@@ -349,6 +389,11 @@ pub struct FollowsCountData {
     pub following_count: i64,
     pub follower_count: i64,
     pub is_followed: bool,
+}
+
+pub struct UserFollowsCountData {
+    pub user_id: i64,
+    pub follows_count: FollowsCountData,
 }
 
 pub struct FollowData {

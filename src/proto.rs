@@ -26,6 +26,15 @@ impl From<database::follows::FollowsCountData> for FollowsCountData {
     }
 }
 
+impl From<database::follows::UserFollowsCountData> for UserFollowsCountData {
+    fn from(user: database::follows::UserFollowsCountData) -> Self {
+        UserFollowsCountData {
+            user_id: user.user_id,
+            follows_count: Some(FollowsCountData::from(user.follows_count)),
+        }
+    }
+}
+
 impl From<database::follows::FollowData> for FollowData {
     fn from(follow: database::follows::FollowData) -> Self {
         FollowData {

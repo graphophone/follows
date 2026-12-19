@@ -4,6 +4,7 @@ use tonic::{Request, Response, Status, async_trait};
 
 use crate::{
     database::{SocialDb, comments::CommentsDb},
+    message_queue::{NotificationMessage, NotificationsPublisher},
     proto::{
         CheckCommentOwnerReq, CommentData, CommentId, CommentLikeData, CommentsPage,
         CreateCommentReq, Empty, GetTrackCommentsReq, GetUserCommentsReq, ToggleCommentLikeReq,
@@ -14,11 +15,18 @@ use crate::{
 
 pub struct CommentsService {
     social_db: Arc<SocialDb>,
+    notifications_publisher: Arc<NotificationsPublisher>,
 }
 
 impl CommentsService {
-    pub fn new(social_db: Arc<SocialDb>) -> Self {
-        CommentsService { social_db }
+    pub fn new(
+        social_db: Arc<SocialDb>,
+        notifications_publisher: Arc<NotificationsPublisher>,
+    ) -> Self {
+        CommentsService {
+            social_db,
+            notifications_publisher,
+        }
     }
 }
 
@@ -34,6 +42,19 @@ impl Comments for CommentsService {
             .create_comment(req.user_id, req.track_id, req.content)
             .await
             .map_err(|_| Status::internal("failed to create comment"))?;
+
+        let res = self
+            .notifications_publisher
+            .send_notification(NotificationMessage {
+                recipient_id: req.track_uploader_id,
+                actor_id: req.user_id,
+                notification_type: "comment".to_string(),
+                entity_id: req.track_id,
+            })
+            .await;
+        if let Err(e) = res {
+            tracing::error!("failed to send comment notification: {e}");
+        }
 
         Ok(Response::new(Empty {}))
     }

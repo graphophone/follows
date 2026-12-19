@@ -4,6 +4,7 @@ use tonic::{Request, Response, Status, async_trait};
 
 use crate::{
     database::{SocialDb, follows::FollowsDb},
+    message_queue::{NotificationMessage, NotificationsPublisher},
     proto::{
         FollowData, FollowingsIds, FollowsCountData, FollowsPage, GetFollowingsIdsReq,
         GetFollowsCountReq, GetFollowsCountsReq, GetFollowsReq, GetTrendingUsersReq,
@@ -15,11 +16,18 @@ use crate::{
 
 pub struct FollowsService {
     social_db: Arc<SocialDb>,
+    notifications_publisher: Arc<NotificationsPublisher>,
 }
 
 impl FollowsService {
-    pub fn new(social_db: Arc<SocialDb>) -> Self {
-        FollowsService { social_db }
+    pub fn new(
+        social_db: Arc<SocialDb>,
+        notifications_publisher: Arc<NotificationsPublisher>,
+    ) -> Self {
+        FollowsService {
+            social_db,
+            notifications_publisher,
+        }
     }
 }
 
@@ -69,6 +77,21 @@ impl Follows for FollowsService {
             .toggle_follow(req.followee_id, req.follower_id)
             .await
             .map_err(|_| Status::internal("failed to toggle follow"))?;
+
+        if is_followed {
+            let res = self
+                .notifications_publisher
+                .send_notification(NotificationMessage {
+                    recipient_id: req.followee_id,
+                    actor_id: req.follower_id,
+                    notification_type: "follow".to_string(),
+                    entity_id: req.followee_id,
+                })
+                .await;
+            if let Err(e) = res {
+                tracing::error!("failed to send follow notification: {e}");
+            }
+        }
 
         Ok(Response::new(UserFollowData { is_followed }))
     }

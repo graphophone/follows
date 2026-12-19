@@ -5,6 +5,7 @@ use serde::{Deserialize};
 #[derive(Deserialize, Debug)]
 pub struct Config {
     pub database: PostgresConfig,
+    pub rabbitmq: RabbitmqConfig,
 }
 
 impl Config {
@@ -22,4 +23,10 @@ pub struct PostgresConfig {
     pub username: String,
     pub password: String,
     pub database: String,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct RabbitmqConfig {
+    pub addr: String,
+    pub notifications_queue: String,
 }

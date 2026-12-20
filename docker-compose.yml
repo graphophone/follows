@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres123
-      POSTGRES_DB: social_db
+      POSTGRES_DB: follows_db
     healthcheck:
       interval: 10s
       retries: 3
@@ -14,7 +14,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/docker
 
-  social-svc:
+  follows-svc:
     build:
       context: .
       dockerfile: Dockerfile.dev

@@ -2,14 +2,13 @@ use anyhow::Result;
 use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
 
-pub mod comments;
 pub mod follows;
 
-pub struct SocialDb {
+pub struct FollowsDb {
     pool: sqlx::PgPool,
 }
 
-impl SocialDb {
+impl FollowsDb {
     pub async fn build(conf: &crate::config::PostgresConfig) -> Result<Self> {
         let db_url = format!(
             "postgres://{}:{}@{}:{}/{}",
@@ -24,6 +23,6 @@ impl SocialDb {
 
         sqlx::migrate!("./migrations").run(&pool).await?;
 
-        return Ok(SocialDb { pool });
+        return Ok(FollowsDb { pool });
     }
 }

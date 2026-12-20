@@ -1,58 +1,10 @@
 use serde::Deserialize;
 use sqlx::types::time::OffsetDateTime;
 
-use crate::database::SocialDb;
+use crate::database::FollowsDb;
 
-pub trait FollowsDb {
-    async fn get_follows_count(
-        &self,
-        user_id: i64,
-        requester_id: Option<i64>,
-    ) -> sqlx::Result<FollowsCountData>;
-    async fn get_follows_counts(
-        &self,
-        user_ids: &[i64],
-        requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<UserFollowsCountData>>;
-    async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<bool>;
-    async fn get_followers(
-        &self,
-        user_id: i64,
-        last_id: Option<i64>,
-        limit: i64,
-        requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<FollowData>>;
-    async fn get_followings(
-        &self,
-        user_id: i64,
-        last_id: Option<i64>,
-        limit: i64,
-        requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<FollowData>>;
-    async fn get_recent_user_follows(
-        &self,
-        user_id: i64,
-        last_id: Option<i64>,
-        limit: i64,
-        requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<FollowData>>;
-    async fn get_recent_followings_follows(
-        &self,
-        user_id: i64,
-        last_id: Option<i64>,
-        limit: i64,
-        requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<RecentFollowData>>;
-    async fn get_followings_ids(&self, user_id: i64) -> sqlx::Result<Vec<i64>>;
-    async fn get_trending_users(
-        &self,
-        limit: i64,
-        requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<TrendingUserData>>;
-}
-
-impl FollowsDb for SocialDb {
-    async fn get_follows_count(
+impl FollowsDb {
+    pub async fn get_follows_count(
         &self,
         user_id: i64,
         requester_id: Option<i64>,
@@ -80,7 +32,7 @@ impl FollowsDb for SocialDb {
         })
     }
 
-    async fn get_follows_counts(
+    pub async fn get_follows_counts(
         &self,
         user_ids: &[i64],
         requester_id: Option<i64>,
@@ -115,7 +67,7 @@ impl FollowsDb for SocialDb {
             .collect())
     }
 
-    async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<bool> {
+    pub async fn toggle_follow(&self, followee_id: i64, follower_id: i64) -> sqlx::Result<bool> {
         sqlx::query_scalar!(
             r#"
             WITH deleted AS (
@@ -137,7 +89,7 @@ impl FollowsDb for SocialDb {
         .await
     }
 
-    async fn get_followers(
+    pub async fn get_followers(
         &self,
         user_id: i64,
         last_id: Option<i64>,
@@ -184,7 +136,7 @@ impl FollowsDb for SocialDb {
             .collect())
     }
 
-    async fn get_followings(
+    pub async fn get_followings(
         &self,
         user_id: i64,
         last_id: Option<i64>,
@@ -231,7 +183,7 @@ impl FollowsDb for SocialDb {
             .collect())
     }
 
-    async fn get_recent_user_follows(
+    pub async fn get_recent_user_follows(
         &self,
         user_id: i64,
         last_id: Option<i64>,
@@ -278,7 +230,7 @@ impl FollowsDb for SocialDb {
             .collect())
     }
 
-    async fn get_recent_followings_follows(
+    pub async fn get_recent_followings_follows(
         &self,
         user_id: i64,
         last_id: Option<i64>,
@@ -331,7 +283,7 @@ impl FollowsDb for SocialDb {
             .collect())
     }
 
-    async fn get_followings_ids(&self, user_id: i64) -> sqlx::Result<Vec<i64>> {
+    pub async fn get_followings_ids(&self, user_id: i64) -> sqlx::Result<Vec<i64>> {
         sqlx::query_scalar!(
             r"
             SELECT followee_id
@@ -343,7 +295,7 @@ impl FollowsDb for SocialDb {
         .await
     }
 
-    async fn get_trending_users(
+    pub async fn get_trending_users(
         &self,
         limit: i64,
         requester_id: Option<i64>,

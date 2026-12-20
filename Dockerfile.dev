@@ -10,8 +10,8 @@ RUN cargo build
 
 FROM scratch
 
-COPY --from=builder /app/target/debug/social .
+COPY --from=builder /app/target/debug/follows .
 COPY config config
 COPY migrations migrations
 
-CMD ["./social"]
+CMD ["./follows"]

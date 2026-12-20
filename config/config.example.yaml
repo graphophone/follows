@@ -3,7 +3,7 @@ database:
   port: 5432
   username: postgres
   password: postgres123
-  database: social_db
+  database: follows_db
 rabbitmq:
   addr: amqp://admin:secure_password@rabbitmq:5672
   notifications_queue: notifications

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tonic::{Request, Response, Status, async_trait};
 
 use crate::{
-    database::{SocialDb, follows::FollowsDb},
+    database::FollowsDb,
     message_queue::{NotificationMessage, NotificationsPublisher},
     proto::{
         FollowData, FollowingsIds, FollowsCountData, FollowsPage, GetFollowingsIdsReq,
@@ -11,21 +11,20 @@ use crate::{
         RecentFollowData, RecentFollowsPage, ToggleFollowReq, TrendingUserData, TrendingUsersData,
         UserFollowData, UserFollowsCountData, UsersFollowsCountData, follows_server::Follows,
     },
-    services::get_page_last_id,
 };
 
 pub struct FollowsService {
-    social_db: Arc<SocialDb>,
+    follows_db: Arc<FollowsDb>,
     notifications_publisher: Arc<NotificationsPublisher>,
 }
 
 impl FollowsService {
     pub fn new(
-        social_db: Arc<SocialDb>,
+        follows_db: Arc<FollowsDb>,
         notifications_publisher: Arc<NotificationsPublisher>,
     ) -> Self {
         FollowsService {
-            social_db,
+            follows_db,
             notifications_publisher,
         }
     }
@@ -40,7 +39,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let follows_count = self
-            .social_db
+            .follows_db
             .get_follows_count(req.user_id, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get user follows count"))?;
@@ -55,7 +54,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let users = self
-            .social_db
+            .follows_db
             .get_follows_counts(&req.user_ids, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get users follows counts"))?
@@ -73,7 +72,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let is_followed = self
-            .social_db
+            .follows_db
             .toggle_follow(req.followee_id, req.follower_id)
             .await
             .map_err(|_| Status::internal("failed to toggle follow"))?;
@@ -103,7 +102,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let follows = self
-            .social_db
+            .follows_db
             .get_followers(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get followers"))?;
@@ -126,7 +125,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let follows = self
-            .social_db
+            .follows_db
             .get_followings(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get followings"))?;
@@ -149,7 +148,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let follows = self
-            .social_db
+            .follows_db
             .get_recent_user_follows(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get recent user follows"))?;
@@ -172,7 +171,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let follows = self
-            .social_db
+            .follows_db
             .get_recent_followings_follows(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get recent followings follows"))?;
@@ -195,7 +194,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let user_ids = self
-            .social_db
+            .follows_db
             .get_followings_ids(req.user_id)
             .await
             .map_err(|_| Status::internal("failed to get followings ids"))?;
@@ -210,7 +209,7 @@ impl Follows for FollowsService {
         let req = req.into_inner();
 
         let users = self
-            .social_db
+            .follows_db
             .get_trending_users(req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get trending users"))?
@@ -220,4 +219,8 @@ impl Follows for FollowsService {
 
         Ok(Response::new(TrendingUsersData { users }))
     }
+}
+
+fn get_page_last_id(items_count: usize, limit: i64, last_id: Option<i64>) -> Option<i64> {
+    last_id.filter(|_| items_count as i64 >= limit)
 }

@@ -2,10 +2,10 @@
     "Servers": {
         "1": {
             "Group": "Servers",
-            "Name": "social",
+            "Name": "follows",
             "Host": "postgres",
             "Port": 5432,
-            "MaintenanceDB": "social-db",
+            "MaintenanceDB": "follows_db",
             "Username": "user",
             "Password": "my-postgres-pass",
             "SSLMode": "prefer",

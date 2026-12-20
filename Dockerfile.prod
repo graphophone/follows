@@ -14,10 +14,10 @@ RUN cargo build --release
 
 FROM scratch
 
-COPY --from=build /app/target/release/social .
+COPY --from=build /app/target/release/follows .
 COPY config config
 COPY migrations migrations
 
 EXPOSE 8080
 
-CMD ["./social"]
+CMD ["./follows"]

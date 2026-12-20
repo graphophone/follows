@@ -5,15 +5,14 @@ use anyhow::Result;
 use tonic::transport::Server;
 
 use crate::{
-    message_queue::NotificationsPublisher,
-    proto::{comments_server::CommentsServer, follows_server::FollowsServer},
-    services::{comments::CommentsService, follows::FollowsService},
+    message_queue::NotificationsPublisher, proto::follows_server::FollowsServer,
+    service::FollowsService,
 };
 
 mod database;
 mod message_queue;
 mod proto;
-mod services;
+mod service;
 
 pub async fn run(conf: config::Config) -> Result<()> {
     tracing_subscriber::fmt()
@@ -39,20 +38,19 @@ pub async fn run(conf: config::Config) -> Result<()> {
         .await?,
     );
 
-    let social_db = Arc::new(database::SocialDb::build(&conf.database).await?);
+    let follows_db = Arc::new(database::FollowsDb::build(&conf.database).await?);
 
-    let follows_service =
-        FollowsService::new(Arc::clone(&social_db), Arc::clone(&notifications_publisher));
-    let comments_service =
-        CommentsService::new(Arc::clone(&social_db), Arc::clone(&notifications_publisher));
+    let follows_service = FollowsService::new(
+        Arc::clone(&follows_db),
+        Arc::clone(&notifications_publisher),
+    );
 
-    println!("starting social service");
+    println!("starting follows service");
     Server::builder()
         .add_service(FollowsServer::new(follows_service))
-        .add_service(CommentsServer::new(comments_service))
         .serve(addr)
         .await?;
 
-    println!("stopping social service");
+    println!("stopping follows service");
     Ok(())
 }
